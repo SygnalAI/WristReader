@@ -24,6 +24,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun refresh() = app.notifyLibraryChanged()
 
+    /** Deletes on the watch only; the persistent ack tells the phone (spec §9). */
+    suspend fun delete(id: String) {
+        withContext(Dispatchers.IO) { app.receiver.delete(id) }
+        app.notifyLibraryChanged()
+    }
+
     suspend fun open(id: String): WristDoc? = withContext(Dispatchers.IO) {
         app.library.markOpened(id, System.currentTimeMillis())
         app.library.load(id)

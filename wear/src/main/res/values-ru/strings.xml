@@ -2,4 +2,7 @@
 <resources>
     <string name="empty_library">Отправьте документ с телефона</string>
     <string name="document_unreadable">Этот документ не открывается</string>
+    <string name="delete_confirm">Удалить „%1$s“ с часов? На телефоне документ останется.</string>
+    <string name="delete_action">Удалить</string>
+    <string name="cancel_action">Отмена</string>
 </resources>

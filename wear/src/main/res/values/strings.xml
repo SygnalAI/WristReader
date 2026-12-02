@@ -2,4 +2,7 @@
 <resources>
     <string name="empty_library">Send a document from your phone</string>
     <string name="document_unreadable">This document cannot be opened</string>
+    <string name="delete_confirm">Delete “%1$s” from the watch? The document stays on your phone.</string>
+    <string name="delete_action">Delete</string>
+    <string name="cancel_action">Cancel</string>
 </resources>

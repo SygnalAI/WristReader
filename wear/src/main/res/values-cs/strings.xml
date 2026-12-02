@@ -2,4 +2,7 @@
 <resources>
     <string name="empty_library">Pošlete dokument z telefonu</string>
     <string name="document_unreadable">Tento dokument nelze otevřít</string>
+    <string name="delete_confirm">Smazat „%1$s“ z hodinek? V telefonu dokument zůstane.</string>
+    <string name="delete_action">Smazat</string>
+    <string name="cancel_action">Zrušit</string>
 </resources>

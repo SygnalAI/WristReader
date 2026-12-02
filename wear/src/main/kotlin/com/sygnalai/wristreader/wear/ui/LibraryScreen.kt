@@ -19,7 +19,7 @@ import com.sygnalai.wristreader.wear.R
 import com.sygnalai.wristreader.wear.library.LibraryEntry
 
 @Composable
-fun LibraryScreen(entries: List<LibraryEntry>, onOpen: (String) -> Unit) {
+fun LibraryScreen(entries: List<LibraryEntry>, onOpen: (String) -> Unit, onLongPress: (String) -> Unit) {
     if (entries.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.empty_library), textAlign = TextAlign.Center)
@@ -30,6 +30,7 @@ fun LibraryScreen(entries: List<LibraryEntry>, onOpen: (String) -> Unit) {
         items(entries, key = { it.id }) { entry ->
             Button(
                 onClick = { onOpen(entry.id) },
+                onLongClick = { onLongPress(entry.id) },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(entry.title.ifBlank { "—" }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             )

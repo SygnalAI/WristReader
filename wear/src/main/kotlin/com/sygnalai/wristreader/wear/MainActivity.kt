@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +26,7 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.sygnalai.wristreader.shared.geometry.DeviceMetrics
 import com.sygnalai.wristreader.shared.model.WristDoc
+import com.sygnalai.wristreader.wear.ui.DeleteConfirmScreen
 import com.sygnalai.wristreader.wear.ui.LibraryScreen
 import com.sygnalai.wristreader.wear.ui.LibraryViewModel
 import com.sygnalai.wristreader.wear.ui.ReaderScreen
@@ -62,7 +64,27 @@ class MainActivity : ComponentActivity() {
                     SwipeDismissableNavHost(navController = nav, startDestination = "library") {
                         composable("library") {
                             val entries by viewModel.entries.collectAsStateWithLifecycle()
-                            LibraryScreen(entries) { id -> nav.navigate("reader/$id") }
+                            LibraryScreen(
+                                entries,
+                                onOpen = { id -> nav.navigate("reader/$id") },
+                                onLongPress = { id -> nav.navigate("delete/$id") },
+                            )
+                        }
+                        composable("delete/{id}") { backStack ->
+                            val id = backStack.arguments?.getString("id").orEmpty()
+                            val entries by viewModel.entries.collectAsStateWithLifecycle()
+                            val scope = rememberCoroutineScope()
+                            DeleteConfirmScreen(
+                                title = entries.firstOrNull { it.id == id }?.title.orEmpty(),
+                                onDelete = {
+                                    scope.launch {
+                                        runCatching { viewModel.delete(id) }
+                                            .onFailure { Log.w(TAG, "Delete failed", it) }
+                                        nav.popBackStack()
+                                    }
+                                },
+                                onCancel = { nav.popBackStack() },
+                            )
                         }
                         composable("reader/{id}") { backStack ->
                             val id = backStack.arguments?.getString("id").orEmpty()
