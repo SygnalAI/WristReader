@@ -27,6 +27,13 @@ android {
         }
     }
 
+    buildTypes {
+        // Non-debuggable build for on-device performance checks: ART refuses AOT for debuggable apps.
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures { compose = true }
 }
 
