@@ -1,0 +1,83 @@
+package com.sygnalai.wristreader.wear.sync
+
+import com.sygnalai.wristreader.shared.model.Block
+import com.sygnalai.wristreader.shared.model.Inline
+import com.sygnalai.wristreader.shared.model.WristDoc
+import com.sygnalai.wristreader.shared.model.WristDocCodec
+import com.sygnalai.wristreader.shared.sync.AckRecord
+import com.sygnalai.wristreader.shared.sync.AckState
+import com.sygnalai.wristreader.wear.library.WatchLibrary
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.util.Collections
+import java.util.zip.GZIPOutputStream
+
+class DocReceiverTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val acks: MutableList<AckRecord> = Collections.synchronizedList(mutableListOf())
+    private val library by lazy { WatchLibrary(tmp.root) }
+    private val receiver by lazy { DocReceiver(library) { acks += it } }
+
+    private fun doc(revision: Long, text: String = "Příliš žluťoučký kůň") = WristDoc(
+        id = "d1", revision = revision, metricsVersion = 0, title = "T", sentAt = "2026-12-02T14:00:00Z",
+        blocks = listOf(Block.Paragraph(listOf(Inline.Text(text)))),
+    )
+
+    private fun payload(revision: Long, text: String = "Příliš žluťoučký kůň") = WristDocCodec.encode(doc(revision, text))
+
+    @Test fun receive_newDoc_savesAndAcksReceived() = runTest {
+        val result = receiver.receive(payload(5))
+        assertEquals(ReceiveResult.Accepted("d1", 5), result)
+        assertEquals(doc(5), library.load("d1"))
+        assertEquals(listOf(AckRecord("d1", 5, AckState.RECEIVED)), acks)
+    }
+
+    @Test fun receive_sameRevisionTwice_isIgnoredAndReAcked() = runTest {
+        receiver.receive(payload(5))
+        val second = receiver.receive(payload(5))
+        assertEquals(ReceiveResult.Ignored("d1", 5), second)
+        assertEquals(1, library.list().size)
+        assertEquals(List(2) { AckRecord("d1", 5, AckState.RECEIVED) }, acks)
+    }
+
+    @Test fun receive_olderRevision_isIgnored_keepsNewer() = runTest {
+        receiver.receive(payload(6, "new"))
+        val result = receiver.receive(payload(5, "old"))
+        assertEquals(ReceiveResult.Ignored("d1", 5), result)
+        assertEquals(doc(6, "new"), library.load("d1"))
+        assertEquals(listOf(AckRecord("d1", 6, AckState.RECEIVED)), acks)
+    }
+
+    @Test fun receive_corruptPayload_keepsPreviousVersion() = runTest {
+        receiver.receive(payload(5))
+        val result = receiver.receive(byteArrayOf(1, 2, 3))
+        assertTrue(result is ReceiveResult.Rejected)
+        assertEquals(5L, library.load("d1")!!.revision)
+        assertEquals(1, acks.size)
+    }
+
+    @Test fun receive_newerFormatVersion_isRejected() = runTest {
+        val json = WristDocCodec.encodeJson(doc(5)).replace("\"formatVersion\":1", "\"formatVersion\":2")
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(json.toByteArray()) }
+        assertTrue(receiver.receive(out.toByteArray()) is ReceiveResult.Rejected)
+        assertTrue(library.list().isEmpty())
+        assertTrue(acks.isEmpty())
+    }
+
+    @Test fun receive_concurrentCalls_singleEntry() = runTest {
+        val bytes = payload(5)
+        val results = (1..10).map { async { receiver.receive(bytes) } }.awaitAll()
+        assertEquals(1, library.list().size)
+        assertEquals(1, results.count { it is ReceiveResult.Accepted })
+        assertEquals(List(10) { AckRecord("d1", 5, AckState.RECEIVED) }, acks.toList())
+    }
+}
