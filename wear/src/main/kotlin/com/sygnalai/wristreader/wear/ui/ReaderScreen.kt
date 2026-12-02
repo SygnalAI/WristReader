@@ -44,6 +44,17 @@ fun ReaderScreen(doc: WristDoc) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
+    // Long paragraphs are split into several items so the list stays virtualized; spacing only after the last piece.
+    val pieces = remember(doc) {
+        doc.blocks.flatMap { block ->
+            val text = when (block) {
+                is Block.Paragraph -> block.inl.joinToString("") { (it as Inline.Text).s }
+            }
+            val chunks = readerChunks(text)
+            chunks.mapIndexed { i, chunk -> chunk to (i == chunks.lastIndex) }
+        }
+    }
+
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = endPadding, bottom = endPadding),
@@ -53,15 +64,12 @@ fun ReaderScreen(doc: WristDoc) {
             .focusRequester(focusRequester)
             .focusable(),
     ) {
-        itemsIndexed(doc.blocks) { _, block ->
-            val text = when (block) {
-                is Block.Paragraph -> block.inl.joinToString("") { (it as Inline.Text).s }
-            }
+        itemsIndexed(pieces) { _, (text, endsParagraph) ->
             Text(
                 text = text,
                 fontSize = fontSize,
                 lineHeight = lineHeight,
-                modifier = Modifier.padding(bottom = fontDp * 0.75f),
+                modifier = Modifier.padding(bottom = if (endsParagraph) fontDp * 0.75f else 0.dp),
             )
         }
     }

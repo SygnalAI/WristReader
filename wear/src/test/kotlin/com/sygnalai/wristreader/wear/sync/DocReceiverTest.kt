@@ -81,3 +81,51 @@ class DocReceiverTest {
         assertEquals(List(10) { AckRecord("d1", 5, AckState.RECEIVED) }, acks.toList())
     }
 }
+
+class DocReceiverItemTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val acks: MutableList<AckRecord> = Collections.synchronizedList(mutableListOf())
+    private val library by lazy { WatchLibrary(tmp.root) }
+    private val receiver by lazy { DocReceiver(library) { acks += it } }
+
+    private fun payload(revision: Long) = WristDocCodec.encode(
+        WristDoc(
+            id = "d1", revision = revision, metricsVersion = 0, title = "T", sentAt = "2026-12-02T14:00:00Z",
+            blocks = listOf(Block.Paragraph(listOf(Inline.Text("x")))),
+        ),
+    )
+
+    @Test fun receiveItem_knownRevision_skipsPayloadDownloadAndReAcks() = runTest {
+        receiver.receive(payload(5))
+        var loads = 0
+        val result = receiver.receiveItem("d1", revisionHint = 5) { loads++; payload(5) }
+        assertEquals(ReceiveResult.Ignored("d1", 5), result)
+        assertEquals(0, loads)
+        assertEquals(2, acks.size)
+    }
+
+    @Test fun receiveItem_newerRevision_loadsPayload() = runTest {
+        receiver.receive(payload(5))
+        val result = receiver.receiveItem("d1", revisionHint = 6) { payload(6) }
+        assertEquals(ReceiveResult.Accepted("d1", 6), result)
+    }
+
+    @Test fun receiveItem_missingDocFile_redownloads() = runTest {
+        receiver.receive(payload(5))
+        java.io.File(tmp.root, "docs/d1.json").writeText("")
+        val result = receiver.receiveItem("d1", revisionHint = 5) { payload(5) }
+        assertEquals(ReceiveResult.Accepted("d1", 5), result)
+        assertEquals(5L, library.load("d1")!!.revision)
+    }
+
+    @Test fun receiveAll_failingItem_doesNotStopOthers() = runTest {
+        val results = receiveAll(listOf(1, 2, 3)) { n ->
+            if (n == 2) throw java.io.IOException("asset unavailable")
+            receiver.receive(payload(n.toLong()))
+        }
+        assertEquals(3, results.size)
+        assertTrue(results[1] is ReceiveResult.Rejected)
+        assertEquals(ReceiveResult.Accepted("d1", 3), results[2])
+    }
+}

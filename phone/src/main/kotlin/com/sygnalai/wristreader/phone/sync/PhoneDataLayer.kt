@@ -2,6 +2,8 @@ package com.sygnalai.wristreader.phone.sync
 
 import android.content.Context
 import android.net.Uri
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataClient
@@ -18,6 +20,12 @@ import com.sygnalai.wristreader.shared.datalayer.readDeviceMetrics
 import com.sygnalai.wristreader.shared.geometry.DeviceMetrics
 import com.sygnalai.wristreader.shared.sync.AckRecord
 import kotlinx.coroutines.tasks.await
+
+/** Readable cause of a Data Layer failure, shown on the phone screen during the device test. */
+fun describeDataLayerError(e: Throwable): String = when (e) {
+    is ApiException -> "Data Layer error ${e.statusCode} (${CommonStatusCodes.getStatusCodeString(e.statusCode)}): ${e.message}"
+    else -> "${e.javaClass.simpleName}: ${e.message}"
+}
 
 enum class WatchConnection { CONNECTED_WITH_APP, CONNECTED_WITHOUT_APP, NOT_CONNECTED }
 

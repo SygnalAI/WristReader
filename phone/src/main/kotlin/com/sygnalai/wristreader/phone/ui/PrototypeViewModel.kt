@@ -8,6 +8,7 @@ import com.sygnalai.wristreader.phone.data.PhoneDocStore
 import com.sygnalai.wristreader.phone.data.PrototypeDoc
 import com.sygnalai.wristreader.phone.sync.PhoneDataLayer
 import com.sygnalai.wristreader.phone.sync.WatchConnection
+import com.sygnalai.wristreader.phone.sync.describeDataLayerError
 import com.sygnalai.wristreader.phone.sync.canSend
 import com.sygnalai.wristreader.phone.sync.prepareSend
 import com.sygnalai.wristreader.shared.geometry.DeviceMetrics
@@ -34,6 +35,7 @@ data class PrototypeUiState(
     val metrics: DeviceMetrics? = null,
     val sending: Boolean = false,
     val error: String? = null,
+    val watchError: String? = null,
 ) {
     val status: PhoneDocStatus?
         get() = doc?.let { phoneStatus(it.sentRevision, it.modifiedSinceSend, acks[it.id]) }
@@ -59,8 +61,9 @@ class PrototypeViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Reads persistent acks first (spec §9: sending waits for this), then metrics and connection. */
     fun refreshFromWatch() = viewModelScope.launch {
-        val acks = runCatching { dataLayer.loadAcks() }
-            .onFailure { Log.w(TAG, "Cannot read acks", it) }.getOrNull()
+        val acksResult = runCatching { dataLayer.loadAcks() }
+            .onFailure { Log.w(TAG, "Cannot read acks", it) }
+        val acks = acksResult.getOrNull()
         if (acks != null) {
             _state.update { s ->
                 val doc = s.doc?.let { d -> d.copy(knownRevision = maxKnownRevision(d.knownRevision, d.id, acks)) }
@@ -68,9 +71,16 @@ class PrototypeViewModel(application: Application) : AndroidViewModel(applicatio
             }
             _state.value.doc?.let { d -> withContext(Dispatchers.IO) { store.save(d) } }
         }
-        val metrics = runCatching { dataLayer.loadDeviceMetrics() }.getOrNull()
-        val connection = runCatching { dataLayer.watchConnection() }.getOrDefault(WatchConnection.NOT_CONNECTED)
-        _state.update { it.copy(metrics = metrics ?: it.metrics, connection = connection) }
+        val metricsResult = runCatching { dataLayer.loadDeviceMetrics() }
+        val connectionResult = runCatching { dataLayer.watchConnection() }
+        val failure = acksResult.exceptionOrNull() ?: metricsResult.exceptionOrNull() ?: connectionResult.exceptionOrNull()
+        _state.update {
+            it.copy(
+                metrics = metricsResult.getOrNull() ?: it.metrics,
+                connection = connectionResult.getOrDefault(WatchConnection.NOT_CONNECTED),
+                watchError = failure?.let(::describeDataLayerError),
+            )
+        }
     }
 
     fun onTitleChange(title: String) = edit { it.copy(title = title) }
@@ -96,26 +106,26 @@ class PrototypeViewModel(application: Application) : AndroidViewModel(applicatio
         if (!s.canSend) return
         _state.update { it.copy(sending = true, error = null) }
         viewModelScope.launch {
+            val prepared = withContext(Dispatchers.Default) {
+                prepareSend(doc, s.acks.values.toList(), System.currentTimeMillis(), s.metrics?.metricsVersion ?: 0, Instant.now())
+            }
+            // Persist the bookkeeping before the put, merged with whatever was typed meanwhile, so neither
+            // the new revision nor newer text can be lost if the process dies right after sending.
+            applyBookkeeping(prepared.updatedDoc)
             try {
-                val prepared = withContext(Dispatchers.Default) {
-                    prepareSend(doc, s.acks.values.toList(), System.currentTimeMillis(), s.metrics?.metricsVersion ?: 0, Instant.now())
-                }
                 dataLayer.send(prepared)
-                withContext(Dispatchers.IO) { store.save(prepared.updatedDoc) }
-                _state.update { cur ->
-                    // Keep edits typed while sending; only the send bookkeeping comes from the prepared doc.
-                    val merged = cur.doc?.copy(
-                        sentRevision = prepared.updatedDoc.sentRevision,
-                        knownRevision = prepared.updatedDoc.knownRevision,
-                        sentContentHash = prepared.updatedDoc.sentContentHash,
-                    )
-                    cur.copy(doc = merged, sending = false)
-                }
+                _state.update { it.copy(sending = false) }
             } catch (e: Exception) {
                 Log.w(TAG, "Send failed", e)
-                _state.update { it.copy(sending = false, error = e.message ?: e.javaClass.simpleName) }
+                applyBookkeeping(doc)
+                _state.update { it.copy(sending = false, error = describeDataLayerError(e)) }
             }
         }
+    }
+
+    private suspend fun applyBookkeeping(from: PrototypeDoc) {
+        _state.update { cur -> cur.copy(doc = cur.doc?.withSendBookkeeping(from)) }
+        saveNow()
     }
 
     fun onStart() {

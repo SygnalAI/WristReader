@@ -28,7 +28,9 @@ import com.sygnalai.wristreader.shared.model.WristDoc
 import com.sygnalai.wristreader.wear.ui.LibraryScreen
 import com.sygnalai.wristreader.wear.ui.LibraryViewModel
 import com.sygnalai.wristreader.wear.ui.ReaderScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LibraryViewModel by viewModels()
@@ -46,8 +48,10 @@ class MainActivity : ComponentActivity() {
             )
             runCatching { app.dataLayer.publishDeviceMetrics(metrics) }
                 .onFailure { Log.w(TAG, "Cannot publish device metrics", it) }
-            runCatching { app.dataLayer.reconcile(app.receiver) }
-                .onFailure { Log.w(TAG, "Reconciliation failed", it) }
+            withContext(Dispatchers.IO) {
+                runCatching { app.dataLayer.reconcile(app.receiver) }
+                    .onFailure { Log.w(TAG, "Reconciliation failed", it) }
+            }
             app.notifyLibraryChanged()
         }
 

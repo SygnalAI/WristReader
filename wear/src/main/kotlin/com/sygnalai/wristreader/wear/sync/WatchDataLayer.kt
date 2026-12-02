@@ -13,7 +13,13 @@ import com.sygnalai.wristreader.shared.datalayer.Paths
 import com.sygnalai.wristreader.shared.datalayer.writeTo
 import com.sygnalai.wristreader.shared.geometry.DeviceMetrics
 import com.sygnalai.wristreader.shared.sync.AckRecord
+import android.util.Log
 import kotlinx.coroutines.tasks.await
+
+internal fun logResult(result: ReceiveResult) {
+    if (result is ReceiveResult.Rejected) Log.w("WristReader", "Document rejected: ${result.reason}")
+    else Log.i("WristReader", "Document: $result")
+}
 
 /** Watch side of the Wearable Data Layer: persistent acks, device metrics, start-up reconciliation. */
 class WatchDataLayer(context: Context) : AckWriter {
@@ -40,10 +46,16 @@ class WatchDataLayer(context: Context) : AckWriter {
         } finally {
             buffer.release()
         }
-        for (item in items) {
-            if (Paths.idFrom(item.uri.path.orEmpty(), Paths.DOC_PREFIX) == null) continue
-            readPayload(item)?.let { receiver.receive(it) }
-        }
+        receiveAll(items) { receiveItem(it, receiver) }.forEach(::logResult)
+    }
+
+    /** Applies one /doc item; downloads the asset only if its revision would be accepted. */
+    suspend fun receiveItem(item: DataItem, receiver: DocReceiver): ReceiveResult {
+        val id = Paths.idFrom(item.uri.path.orEmpty(), Paths.DOC_PREFIX)
+            ?: return ReceiveResult.Rejected("Not a document path: ${item.uri.path}")
+        val map = DataMapItem.fromDataItem(item).dataMap
+        val hint = if (map.containsKey(Keys.REVISION)) map.getLong(Keys.REVISION) else null
+        return receiver.receiveItem(id, hint) { readPayload(item) }
     }
 
     suspend fun readPayload(item: DataItem): ByteArray? {

@@ -19,6 +19,10 @@ data class PrototypeDoc(
 
     val modifiedSinceSend: Boolean
         get() = sentContentHash != null && sentContentHash != contentHash()
+
+    /** Current title and text, with the send bookkeeping taken from [sent]. */
+    fun withSendBookkeeping(sent: PrototypeDoc): PrototypeDoc =
+        copy(sentRevision = sent.sentRevision, knownRevision = sent.knownRevision, sentContentHash = sent.sentContentHash)
 }
 
 /** File-backed store with atomic writes. An unreadable file is kept as `<name>.corrupt`, never silently discarded. */

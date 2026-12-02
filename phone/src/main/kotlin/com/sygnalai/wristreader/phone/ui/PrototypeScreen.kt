@@ -33,6 +33,7 @@ fun PrototypeScreen(state: PrototypeUiState, onTitle: (String) -> Unit, onText: 
         }
         state.status?.let { Text(stringResource(R.string.status_label, stringResource(it.label()))) }
         state.connection?.let { Text(stringResource(it.label()), style = MaterialTheme.typography.bodySmall) }
+        state.watchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         state.error?.let { Text(stringResource(R.string.send_error, it), color = MaterialTheme.colorScheme.error) }
         val m = state.metrics
         Text(

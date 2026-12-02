@@ -42,3 +42,16 @@ class PhoneDocStoreTest {
         assertFalse(base.modifiedSinceSend)
     }
 }
+
+class SendBookkeepingTest {
+    @Test fun withSendBookkeeping_keepsCurrentTextTakesBookkeeping() {
+        val current = PrototypeDoc(id = "x", title = "T", text = "typed after send")
+        val sent = PrototypeDoc(id = "x", title = "T", text = "old", sentRevision = 9, knownRevision = 9, sentContentHash = 42)
+        val merged = current.withSendBookkeeping(sent)
+        assertEquals("typed after send", merged.text)
+        assertEquals(9L, merged.sentRevision)
+        assertEquals(9L, merged.knownRevision)
+        assertEquals(42, merged.sentContentHash)
+        assertTrue(merged.modifiedSinceSend)
+    }
+}

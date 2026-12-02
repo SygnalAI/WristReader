@@ -6,6 +6,7 @@ import com.sygnalai.wristreader.shared.sync.AckRecord
 import com.sygnalai.wristreader.shared.sync.AckState
 import com.sygnalai.wristreader.shared.sync.shouldAccept
 import com.sygnalai.wristreader.wear.library.WatchLibrary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -26,20 +27,55 @@ sealed interface ReceiveResult {
 class DocReceiver(private val library: WatchLibrary, private val ackWriter: AckWriter) {
     private val mutex = Mutex()
 
-    suspend fun receive(payload: ByteArray): ReceiveResult = mutex.withLock {
+    suspend fun receive(payload: ByteArray): ReceiveResult = mutex.withLock { receiveLocked(payload) }
+
+    /**
+     * Applies a /doc DataItem whose revision is known from its DataMap: the asset is downloaded and decoded
+     * only when the document would be accepted, so start-up reconciliation stays cheap.
+     */
+    suspend fun receiveItem(docId: String, revisionHint: Long?, loadPayload: suspend () -> ByteArray?): ReceiveResult =
+        mutex.withLock {
+            if (revisionHint != null) {
+                val stored = effectiveStoredRevision(docId)
+                if (!shouldAccept(revisionHint, stored, tombstone = null)) {
+                    if (stored == revisionHint) ackWriter.write(AckRecord(docId, revisionHint, AckState.RECEIVED))
+                    return@withLock ReceiveResult.Ignored(docId, revisionHint)
+                }
+            }
+            val payload = loadPayload() ?: return@withLock ReceiveResult.Rejected("No payload asset")
+            receiveLocked(payload)
+        }
+
+    private suspend fun receiveLocked(payload: ByteArray): ReceiveResult {
         val doc = try {
             WristDocCodec.decode(payload)
         } catch (e: WristDocFormatException) {
-            return@withLock ReceiveResult.Rejected(e.message ?: "Malformed payload")
+            return ReceiveResult.Rejected(e.message ?: "Malformed payload")
         }
-        val stored = library.storedRevision(doc.id)
+        val stored = effectiveStoredRevision(doc.id)
         // Stage 1 has no deletion on the watch, so there are no tombstones yet.
         if (!shouldAccept(doc.revision, stored, tombstone = null)) {
             if (stored == doc.revision) ackWriter.write(AckRecord(doc.id, doc.revision, AckState.RECEIVED))
-            return@withLock ReceiveResult.Ignored(doc.id, doc.revision)
+            return ReceiveResult.Ignored(doc.id, doc.revision)
         }
         library.save(doc)
         ackWriter.write(AckRecord(doc.id, doc.revision, AckState.RECEIVED))
-        ReceiveResult.Accepted(doc.id, doc.revision)
+        return ReceiveResult.Accepted(doc.id, doc.revision)
     }
+
+    /** A document whose file is missing or empty counts as absent, so the next delivery repairs it. */
+    private fun effectiveStoredRevision(id: String): Long? =
+        library.storedRevision(id)?.takeIf { library.hasDocFile(id) }
 }
+
+/** Processes every item; a failure in one item (I/O, Data Layer) is reported as Rejected and never stops the rest. */
+suspend fun <T> receiveAll(items: List<T>, receive: suspend (T) -> ReceiveResult): List<ReceiveResult> =
+    items.map { item ->
+        try {
+            receive(item)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ReceiveResult.Rejected("${e.javaClass.simpleName}: ${e.message}")
+        }
+    }

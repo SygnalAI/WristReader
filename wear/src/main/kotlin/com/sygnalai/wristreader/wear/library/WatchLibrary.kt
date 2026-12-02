@@ -50,6 +50,10 @@ class WatchLibrary(
     @Synchronized
     fun storedRevision(id: String): Long? = entries[id]?.revision
 
+    /** False when the document file is missing or empty (for example after power loss mid-write). */
+    @Synchronized
+    fun hasDocFile(id: String): Boolean = docFile(id).let { it.isFile && it.length() > 0 }
+
     @Synchronized
     fun markOpened(id: String, atMillis: Long) {
         val entry = entries[id] ?: return
