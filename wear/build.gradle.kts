@@ -28,7 +28,6 @@ android {
     }
 
     buildFeatures { compose = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
@@ -46,5 +45,4 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.robolectric)
 }
