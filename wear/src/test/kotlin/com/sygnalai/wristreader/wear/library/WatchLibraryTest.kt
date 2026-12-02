@@ -4,6 +4,7 @@ import com.sygnalai.wristreader.shared.model.Block
 import com.sygnalai.wristreader.shared.model.Inline
 import com.sygnalai.wristreader.shared.model.WristDoc
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -90,5 +91,49 @@ class WatchLibraryTest {
         library().save(doc())
         File(tmp.root, "index.json").delete()
         assertEquals(listOf("d1"), library().list().map { it.id })
+    }
+
+    @Test fun delete_removesFileAndEntry_writesTombstone() {
+        val lib = library()
+        lib.save(doc(revision = 7))
+        assertEquals(7L, lib.delete("d1"))
+        assertEquals(emptyList<LibraryEntry>(), lib.list())
+        assertNull(lib.load("d1"))
+        assertNull(lib.storedRevision("d1"))
+        assertFalse(File(tmp.root, "docs/d1.json").exists())
+        assertEquals(7L, lib.tombstoneRevision("d1"))
+    }
+
+    @Test fun delete_unknownId_returnsNull() {
+        val lib = library()
+        assertNull(lib.delete("nope"))
+        assertNull(lib.tombstoneRevision("nope"))
+    }
+
+    @Test fun tombstone_survivesReload() {
+        val lib = library()
+        lib.save(doc(revision = 7))
+        lib.delete("d1")
+        val reopened = library()
+        assertEquals(7L, reopened.tombstoneRevision("d1"))
+        assertEquals(emptyList<LibraryEntry>(), reopened.list())
+    }
+
+    @Test fun save_clearsTombstone() {
+        val lib = library()
+        lib.save(doc(revision = 7))
+        lib.delete("d1")
+        lib.save(doc(revision = 8))
+        assertNull(lib.tombstoneRevision("d1"))
+        assertNull(library().tombstoneRevision("d1"))
+        assertEquals(listOf("d1"), lib.list().map { it.id })
+    }
+
+    @Test fun corruptTombstones_treatedAsEmpty() {
+        library().save(doc())
+        File(tmp.root, "tombstones.json").writeText("{broken")
+        val reopened = library()
+        assertNull(reopened.tombstoneRevision("d1"))
+        assertEquals(listOf("d1"), reopened.list().map { it.id })
     }
 }

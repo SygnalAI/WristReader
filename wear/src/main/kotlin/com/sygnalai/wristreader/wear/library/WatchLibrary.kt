@@ -4,6 +4,8 @@ import com.sygnalai.wristreader.shared.model.WristDoc
 import com.sygnalai.wristreader.shared.model.WristDocCodec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -21,9 +23,14 @@ class WatchLibrary(
 ) {
     private val docsDir = File(rootDir, "docs")
     private val indexFile = File(rootDir, "index.json")
+    private val tombstonesFile = File(rootDir, "tombstones.json")
     private val indexSerializer = ListSerializer(LibraryEntry.serializer())
+    private val tombstonesSerializer = MapSerializer(String.serializer(), Long.serializer())
     private val json = Json { ignoreUnknownKeys = true }
     private var entries: MutableMap<String, LibraryEntry> = loadIndex()
+
+    /** Spec §9: revision of each document deleted on the watch, so the same version is never accepted again. */
+    private val tombstones: MutableMap<String, Long> = loadTombstones()
 
     @Synchronized
     fun save(doc: WristDoc) {
@@ -31,7 +38,27 @@ class WatchLibrary(
         writeAtomically(docFile(doc.id), WristDocCodec.encodeJson(doc))
         entries[doc.id] = LibraryEntry(doc.id, doc.title, doc.revision, lastOpenedAt = clock())
         writeIndex()
+        if (tombstones.remove(doc.id) != null) writeTombstones()
     }
+
+    /**
+     * Deletes the document from the watch only and leaves a tombstone with its revision.
+     * The tombstone is written first: a crash halfway leaves a visible document that can be deleted again,
+     * never a deleted one that comes back. Returns the deleted revision, or null if the id is unknown.
+     */
+    @Synchronized
+    fun delete(id: String): Long? {
+        val entry = entries[id] ?: return null
+        tombstones[id] = maxOf(entry.revision, tombstones[id] ?: Long.MIN_VALUE)
+        writeTombstones()
+        docFile(id).delete()
+        entries.remove(id)
+        writeIndex()
+        return entry.revision
+    }
+
+    @Synchronized
+    fun tombstoneRevision(id: String): Long? = tombstones[id]
 
     @Synchronized
     fun load(id: String): WristDoc? {
@@ -66,6 +93,19 @@ class WatchLibrary(
     private fun writeIndex() {
         rootDir.mkdirs()
         writeAtomically(indexFile, json.encodeToString(indexSerializer, entries.values.toList()))
+    }
+
+    private fun writeTombstones() {
+        rootDir.mkdirs()
+        writeAtomically(tombstonesFile, json.encodeToString(tombstonesSerializer, tombstones))
+    }
+
+    /** An unreadable tombstone file counts as empty: at worst a deleted version reappears, no document is lost. */
+    private fun loadTombstones(): MutableMap<String, Long> = try {
+        if (tombstonesFile.isFile) json.decodeFromString(tombstonesSerializer, tombstonesFile.readText()).toMutableMap()
+        else mutableMapOf()
+    } catch (e: Exception) {
+        mutableMapOf()
     }
 
     private fun loadIndex(): MutableMap<String, LibraryEntry> {
