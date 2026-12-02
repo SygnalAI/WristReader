@@ -35,12 +35,8 @@ class DocReceiver(private val library: WatchLibrary, private val ackWriter: AckW
      */
     suspend fun receiveItem(docId: String, revisionHint: Long?, loadPayload: suspend () -> ByteArray?): ReceiveResult =
         mutex.withLock {
-            if (revisionHint != null) {
-                val stored = effectiveStoredRevision(docId)
-                if (!shouldAccept(revisionHint, stored, tombstone = null)) {
-                    if (stored == revisionHint) ackWriter.write(AckRecord(docId, revisionHint, AckState.RECEIVED))
-                    return@withLock ReceiveResult.Ignored(docId, revisionHint)
-                }
+            if (revisionHint != null && rejectAndReAck(docId, revisionHint)) {
+                return@withLock ReceiveResult.Ignored(docId, revisionHint)
             }
             val payload = loadPayload() ?: return@withLock ReceiveResult.Rejected("No payload asset")
             receiveLocked(payload)
@@ -52,15 +48,36 @@ class DocReceiver(private val library: WatchLibrary, private val ackWriter: AckW
         } catch (e: WristDocFormatException) {
             return ReceiveResult.Rejected(e.message ?: "Malformed payload")
         }
-        val stored = effectiveStoredRevision(doc.id)
-        // Stage 1 has no deletion on the watch, so there are no tombstones yet.
-        if (!shouldAccept(doc.revision, stored, tombstone = null)) {
-            if (stored == doc.revision) ackWriter.write(AckRecord(doc.id, doc.revision, AckState.RECEIVED))
-            return ReceiveResult.Ignored(doc.id, doc.revision)
-        }
+        if (rejectAndReAck(doc.id, doc.revision)) return ReceiveResult.Ignored(doc.id, doc.revision)
         library.save(doc)
         ackWriter.write(AckRecord(doc.id, doc.revision, AckState.RECEIVED))
         return ReceiveResult.Accepted(doc.id, doc.revision)
+    }
+
+    /**
+     * Deletes the document from the watch only (spec §9, §10.2): the library keeps a tombstone and the phone
+     * learns about it from the persistent /ack. Returns false if the document is not in the library.
+     */
+    suspend fun delete(id: String): Boolean = mutex.withLock {
+        val revision = library.delete(id) ?: return@withLock false
+        ackWriter.write(AckRecord(id, revision, AckState.DELETED_ON_WATCH))
+        true
+    }
+
+    /**
+     * Applies the acceptance rule (spec §9). A rejected repeat is re-acknowledged so the phone's status heals:
+     * "received" for the version we hold, "deleted_on_watch" for a version the user deleted here.
+     */
+    private suspend fun rejectAndReAck(id: String, incoming: Long): Boolean {
+        val stored = effectiveStoredRevision(id)
+        val tombstone = library.tombstoneRevision(id)
+        if (shouldAccept(incoming, stored, tombstone)) return false
+        when {
+            stored == incoming -> ackWriter.write(AckRecord(id, incoming, AckState.RECEIVED))
+            stored == null && tombstone != null && tombstone >= incoming ->
+                ackWriter.write(AckRecord(id, tombstone, AckState.DELETED_ON_WATCH))
+        }
+        return true
     }
 
     /** A document whose file is missing or empty counts as absent, so the next delivery repairs it. */

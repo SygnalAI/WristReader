@@ -129,3 +129,58 @@ class DocReceiverItemTest {
         assertEquals(ReceiveResult.Accepted("d1", 3), results[2])
     }
 }
+
+class DocReceiverDeleteTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val acks: MutableList<AckRecord> = Collections.synchronizedList(mutableListOf())
+    private val library by lazy { WatchLibrary(tmp.root) }
+    private val receiver by lazy { DocReceiver(library) { acks += it } }
+
+    private fun payload(revision: Long) = WristDocCodec.encode(
+        WristDoc(
+            id = "d1", revision = revision, metricsVersion = 0, title = "T", sentAt = "2026-12-02T14:00:00Z",
+            blocks = listOf(Block.Paragraph(listOf(Inline.Text("x")))),
+        ),
+    )
+
+    @Test fun delete_existing_removesAndAcksDeleted() = runTest {
+        receiver.receive(payload(5))
+        assertTrue(receiver.delete("d1"))
+        assertEquals(emptyList<Any>(), library.list())
+        assertEquals(AckRecord("d1", 5, AckState.DELETED_ON_WATCH), acks.last())
+    }
+
+    @Test fun delete_unknownId_returnsFalse_noAck() = runTest {
+        assertEquals(false, receiver.delete("nope"))
+        assertEquals(emptyList<AckRecord>(), acks)
+    }
+
+    @Test fun receive_afterDelete_sameRevision_ignoredAndAcksDeleted() = runTest {
+        receiver.receive(payload(5))
+        receiver.delete("d1")
+        acks.clear()
+        assertEquals(ReceiveResult.Ignored("d1", 5), receiver.receive(payload(5)))
+        assertEquals(emptyList<Any>(), library.list())
+        assertEquals(listOf(AckRecord("d1", 5, AckState.DELETED_ON_WATCH)), acks)
+    }
+
+    @Test fun receive_afterDelete_newerRevision_acceptedAndTombstoneCleared() = runTest {
+        receiver.receive(payload(5))
+        receiver.delete("d1")
+        assertEquals(ReceiveResult.Accepted("d1", 6), receiver.receive(payload(6)))
+        assertEquals(null, library.tombstoneRevision("d1"))
+        assertEquals(AckRecord("d1", 6, AckState.RECEIVED), acks.last())
+    }
+
+    @Test fun receiveItem_afterDelete_sameRevision_skipsDownload() = runTest {
+        receiver.receive(payload(5))
+        receiver.delete("d1")
+        acks.clear()
+        var loads = 0
+        val result = receiver.receiveItem("d1", revisionHint = 5) { loads++; payload(5) }
+        assertEquals(ReceiveResult.Ignored("d1", 5), result)
+        assertEquals(0, loads)
+        assertEquals(listOf(AckRecord("d1", 5, AckState.DELETED_ON_WATCH)), acks)
+    }
+}
