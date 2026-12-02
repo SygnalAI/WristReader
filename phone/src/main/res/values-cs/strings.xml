@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title">Název</string>
+    <string name="text">Text</string>
+    <string name="send_to_watch">Odeslat do hodinek</string>
+    <string name="reading_watch_state">Načítám stav hodinek…</string>
+    <string name="status_label">Stav: %1$s</string>
+    <string name="status_not_sent">Neodesláno</string>
+    <string name="status_modified">Změněno po odeslání</string>
+    <string name="status_waiting">Čeká na hodinky</string>
+    <string name="status_on_watch">V hodinkách</string>
+    <string name="status_deleted_on_watch">Smazáno v hodinkách</string>
+    <string name="watch_connected">Hodinky připojeny</string>
+    <string name="watch_no_app">Hodinky připojeny, ale není v nich WristReader</string>
+    <string name="watch_not_connected">Hodinky nejsou připojeny</string>
+    <string name="send_error">Odeslání selhalo: %1$s</string>
+    <string name="metrics_none">Metriky hodinek: žádná data</string>
+    <string name="metrics_value">Hodinky: %1$d×%2$d px, hustota %3$.2f, kulaté %4$b, sloupec %5$d px, em [%6$s] px, metricsVersion %7$d</string>
+</resources>

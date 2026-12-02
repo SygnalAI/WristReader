@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title">Title</string>
+    <string name="text">Text</string>
+    <string name="send_to_watch">Send to watch</string>
+    <string name="reading_watch_state">Reading watch state…</string>
+    <string name="status_label">Status: %1$s</string>
+    <string name="status_not_sent">Not sent</string>
+    <string name="status_modified">Changed since sending</string>
+    <string name="status_waiting">Waiting for watch</string>
+    <string name="status_on_watch">On watch</string>
+    <string name="status_deleted_on_watch">Deleted on watch</string>
+    <string name="watch_connected">Watch connected</string>
+    <string name="watch_no_app">Watch connected, but WristReader is not installed on it</string>
+    <string name="watch_not_connected">Watch not connected</string>
+    <string name="send_error">Sending failed: %1$s</string>
+    <string name="metrics_none">Watch metrics: no data</string>
+    <string name="metrics_value">Watch: %1$d×%2$d px, density %3$.2f, round %4$b, column %5$d px, em [%6$s] px, metricsVersion %7$d</string>
+</resources>
